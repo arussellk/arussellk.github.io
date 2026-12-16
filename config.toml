@@ -6,3 +6,5 @@ pluralizeListTitles = false
 [markup]
   [markup.highlight]
     style = 'github'
+  [markup.goldmark.renderer]
+    unsafe = true
