@@ -7,9 +7,8 @@
   <link rel="icon" href="/images/favicon-32.png" sizes="32x32">
   <link rel="apple-touch-icon" href="/images/favicon-180.png" sizes="180x180">
 
-  {{ $sass := resources.Get "css/main.scss" }}
-  {{ $style := $sass | css.Sass }}
-  <link rel="stylesheet" href="{{ $style.Permalink | relURL }}">
+  {{ $styles := resources.Get "css/main.css" }}
+  <link rel="stylesheet" href="{{ $styles.Permalink | relURL }}">
 
   {{ if .Params.hasMath }} {{ partial "katex.html" . }}{{ end }}
 </head>
