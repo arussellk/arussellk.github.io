@@ -74,7 +74,7 @@ var in: { a, b } = { a: 1, b: 2 }
 var out: { x } = foo(in) // Error: &#39;in&#39; is missing the &#39;c&#39; field.
 print(out.x)
 </code></pre><h3 id=white_check_mark-the-function-supertypes-the-argument-type>&#9989; The Function Supertypes the Argument Type</h3><p>This is the same case as when
-<a href=#-the-caller-subtypes-the-argument>the caller subtypes the argument</a>,
+<a href=/posts/covariance-contravariance/#-the-caller-subtypes-the-argument>the caller subtypes the argument</a>,
 but from the perspective of replacing the function <code>foo</code>.</p><pre tabindex=0><code>function foo(arg: { a }) -&gt; { x }
   return { x: arg.a }
 
@@ -136,5 +136,5 @@ Since the type relation of <code>ValidSubType &lt;: Type</code> is the opposite 
 as <code>AB :> A</code>, a function argument type is said to be contravariant.</li></ul><p>In this post I have focused on the idea of substitution for a function call,
 but the property of substitution applies to arrays and generics too.
 The
-<a href=https://en.wikipedia.org/wiki/Covariance_and_contravariance_(computer_science)>Wikipedia article on covariance and contravariance</a>
+<a href=https://en.wikipedia.org/wiki/Covariance_and_contravariance_%28computer_science%29>Wikipedia article on covariance and contravariance</a>
 has more information.</p></div></body></html>

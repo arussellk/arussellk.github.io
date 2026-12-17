@@ -1,50 +1,76 @@
+:root {
+  --dark-grey: #222;
+  --light-grey: #d4d4d4;
+  --offwhite: #fefefe;
+
+  --code-spacing: 8px;
+  --code-background-color: #efefef;
+}
+
 html {
-  background-color: #fefefe; }
+  background-color: var(--offwhite);
+}
 
 body {
   margin: 0;
   font-family: sans-serif;
-  color: #222;
-  font-size: 16px; }
+  color: var(--dark-grey);
+  font-size: 16px;
+}
 
 .main {
   margin: 0 auto;
   padding: 0 8px 8px 8px;
   max-width: 650px;
-  max-width: 80ch; }
+  max-width: 80ch;
+}
 
 #profile {
   width: 150px;
-  border: 2px solid #222;
+  border: 2px solid var(--dark-grey);
   border-radius: 50%;
-  background: #fefefe; }
+  background: var(--offwhite);
+}
 
 pre {
   margin: 0;
-  padding: 8px;
-  border: 1px solid #d4d4d4;
+  padding: var(--code-spacing);
+  border: 1px solid var(--light-grey);
   overflow-x: auto;
-  font-size: 15px; }
-  pre > code {
+  font-size: 15px;
+
+  > code {
     padding: 0;
-    background: none; }
+    background: none;
+  }
+}
 
 code {
-  background-color: #efefef;
-  border-radius: 4px;
-  padding: 0 4px;
+  background-color: var(--code-background-color);
+  border-radius: var(--code-spacing)/2;
+  padding: 0 var(--code-spacing)/2;
+
+  // Fixes iOS some lines of code are different sizes due to Hugo syntax
+  // highlighting.
+  // https://github.com/adityatelange/hugo-PaperMod/issues/828
+  // https://stackoverflow.com/a/22417120/3873319
   text-size-adjust: 100%;
   -ms-text-size-adjust: 100%;
   -moz-text-size-adjust: 100%;
-  -webkit-text-size-adjust: 100%; }
+  -webkit-text-size-adjust: 100%;
+}
 
 table {
   border-collapse: collapse;
   width: 100%;
-  text-align: left; }
-  table th, table td {
-    border: 1px solid #d4d4d4;
-    padding: 4px; }
+  text-align: left;
+
+  th, td {
+    border: 1px solid var(--light-grey);
+    padding: 4px;
+  }
+}
 
 img {
-  max-width: 100%; }
+  max-width: 100%;
+}

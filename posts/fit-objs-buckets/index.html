@@ -1,0 +1,21 @@
+<!doctype html><html lang=en><head><meta charset=utf-8><title>Fitting Objects into Buckets; different approaches to an NP-hard problem</title><meta name=viewport content="width=device-width,initial-scale=1"><link rel=icon href=/images/favicon-32.png sizes=32x32><link rel=apple-touch-icon href=/images/favicon-180.png sizes=180x180><link rel=stylesheet href=/css/main.css></head><body><div class=main><p><a href=/>home</a></p><h1>Fitting Objects Into Buckets; Different Approaches to an NP-Hard Problem</h1><h1 id=background>Background</h1><p>Inspired by a tricky problem I ran into at work, I wrote this page to visually demonstrate
+how I framed the problem and approached finding solutions.
+The
+<a href=https://github.com/arussellk/fit-objs-buckets>full code</a>
+shows how I set up the problem and divided responsibilities between
+finding solutions (i.e., fits) and grading the fits.</p><p>The short version of the problem statement is:
+Given a set of objects, find the best way to fill a set of buckets with target
+attribute requirements.
+An object in a bucket can contribute to zero or more requirements.</p><p>Important things:</p><ul><li>Having a separate grading function made it easy to implement a genetic algorithm
+to search the solution space and find a complete solution when the other greedy heuristics
+could not.</li><li>I used a PRNG and controlled the source of randomness throughout my tests and implementations,
+which made it easy to have stable tests.</li></ul><h1 id=example>Example</h1><p>Below is an example problem statement (<code>Bucket</code>s and <code>Object</code>s),
+four candidate solutions (<code>Fit</code>s),
+and information about each solution.</p><div id=app-root></div></div><script type=importmap>
+  {
+    "imports": {
+      "react": "https://esm.sh/react@19",
+      "react-dom/client": "https://esm.sh/react-dom@19/client"
+    }
+  }
+</script><script type=module src=/js/fit-app.js></script></body></html>
