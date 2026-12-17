@@ -11,7 +11,7 @@ Ingredients:
 - 3 tbsp flour (gf flour worked fine)
 - 1-2 tbsp sugar
 - 1 tbsp chili powder
-- 1 tbsp ground cumin
+- 1 tsp ground cumin
 - 1 tsp cinnamon
 - 1 tsp cocoa
 - 1/4 tsp dried oregano
