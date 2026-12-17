@@ -3,7 +3,7 @@ import React2 from "react";
 import { createRoot } from "react-dom/client";
 
 // src/ui/app.tsx
-import React, { useState } from "react";
+import React from "react";
 
 // src/fit-comparison/pool1.ts
 var pool1 = [
@@ -232,8 +232,18 @@ function gradeFitTracker(tracker) {
   };
 }
 function gradeFit(buckets, objs, fit) {
-  const tracker = initializeFitTracker(buckets, objs, fit);
-  return gradeFitTracker(tracker);
+  try {
+    const tracker = initializeFitTracker(buckets, objs, fit);
+    return gradeFitTracker(tracker);
+  } catch (error) {
+    if (error instanceof Error) {
+      return {
+        verdict: "invalid",
+        errors: [error.message]
+      };
+    }
+    throw error;
+  }
 }
 function getScore(gradedBuckets) {
   const totalN = sum(gradedBuckets.map((gb) => gb.bucket.n));
@@ -397,6 +407,8 @@ function pickPlacement(ctx, placements) {
     const r = ctx.prng();
     const idx = Math.floor(r * placements.length);
     return placements[idx];
+  } else if (strategy === "manual") {
+    throw new Error(`pickPlacement should not be used with strategy=${strategy}`);
   } else {
     const s = strategy;
     throw new Error(`Unknown strategy: ${strategy}`);
@@ -446,6 +458,12 @@ var App = () => {
     }
   ];
   const fits = [
+    {
+      placements: [{ bucketId: "b3", objId: "o1" }],
+      constructedWithCtx: {
+        strategy: "manual"
+      }
+    },
     findFit(
       {
         strategy: "greedy_pick_first_bucket"
@@ -479,30 +497,31 @@ function toAttrsDisplay(attrs) {
   return attrs.length ? attrs.join() : "(no attrs)";
 }
 var ObjList = ({ objs }) => {
-  const [showList, setShowList] = useState(false);
-  const summary = Object.entries(Object.groupBy(objs, (x) => toAttrsDisplay(x.attrs))).map(
-    ([id, objs2]) => [id, (objs2 ?? []).length]
-  );
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Objects"), /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h3", null, "Object attributes summary"), /* @__PURE__ */ React.createElement("table", null, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Attrs"), /* @__PURE__ */ React.createElement("th", null, "Count"))), /* @__PURE__ */ React.createElement("tbody", null, summary.map(([attrs, count]) => /* @__PURE__ */ React.createElement("tr", { key: attrs }, /* @__PURE__ */ React.createElement("td", null, attrs), /* @__PURE__ */ React.createElement("td", null, count)))))), /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h3", null, "Full object list"), /* @__PURE__ */ React.createElement(
-    "button",
-    {
-      onClick: () => {
-        setShowList(!showList);
-      }
-    },
-    "Toggle show/hide"
-  ), showList && /* @__PURE__ */ React.createElement("table", null, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Id"), /* @__PURE__ */ React.createElement("th", null, "Attrs"))), /* @__PURE__ */ React.createElement("tbody", null, objs.map((x) => /* @__PURE__ */ React.createElement("tr", { key: x.id }, /* @__PURE__ */ React.createElement("td", null, x.id), /* @__PURE__ */ React.createElement("td", null, toAttrsDisplay(x.attrs))))))));
+  const grouped = Object.entries(Object.groupBy(objs, (x) => toAttrsDisplay(x.attrs)));
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Objects"), /* @__PURE__ */ React.createElement("table", null, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("th", null, "Attrs"), /* @__PURE__ */ React.createElement("th", null, "Count"), /* @__PURE__ */ React.createElement("th", null, "Object ids"))), /* @__PURE__ */ React.createElement("tbody", null, grouped.map(([attrs, objs2]) => /* @__PURE__ */ React.createElement("tr", { key: attrs }, /* @__PURE__ */ React.createElement("td", null, attrs), /* @__PURE__ */ React.createElement("td", null, objs2?.length), /* @__PURE__ */ React.createElement("td", null, objs2?.map((x) => x.id).join(", ")))))));
 };
 function FitList({ buckets, objs, fits }) {
   const fitWithGrades = fits.map((x) => ({
     fit: x,
     grade: gradeFit(buckets, objs, x)
   }));
-  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Fits"), /* @__PURE__ */ React.createElement("table", null, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("th", null, "Construction strategy"), /* @__PURE__ */ React.createElement("th", null, "Verdict"), /* @__PURE__ */ React.createElement("th", null, "Score"), /* @__PURE__ */ React.createElement("th", null, "Additional info")), /* @__PURE__ */ React.createElement("tbody", null, fitWithGrades.map(({ fit, grade }) => {
+  return /* @__PURE__ */ React.createElement(React.Fragment, null, /* @__PURE__ */ React.createElement("h2", null, "Fits"), /* @__PURE__ */ React.createElement("table", null, /* @__PURE__ */ React.createElement("thead", null, /* @__PURE__ */ React.createElement("th", null, "Construction strategy"), /* @__PURE__ */ React.createElement("th", null, "Verdict"), /* @__PURE__ */ React.createElement("th", null, "Score"), /* @__PURE__ */ React.createElement("th", null, "Additional info"), /* @__PURE__ */ React.createElement("th", null, "Fit placements")), /* @__PURE__ */ React.createElement("tbody", null, fitWithGrades.map(({ fit, grade }) => {
     const score = grade.verdict !== "invalid" ? grade.score.toFixed(2) : "";
-    const extraInfo = grade.verdict === "invalid" ? grade.errors.join() : fit.additionalConstructionInfo;
-    return /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", null, fit.constructedWithCtx?.strategy), /* @__PURE__ */ React.createElement("td", null, grade.verdict), /* @__PURE__ */ React.createElement("td", null, score), /* @__PURE__ */ React.createElement("td", null, extraInfo));
+    const extraInfo = toExtraInfo(fit, grade);
+    const placementsByBucketId = Object.entries(
+      Object.groupBy(fit.placements, (x) => x.bucketId)
+    );
+    return /* @__PURE__ */ React.createElement("tr", null, /* @__PURE__ */ React.createElement("td", null, fit.constructedWithCtx?.strategy), /* @__PURE__ */ React.createElement("td", null, grade.verdict === "complete" && "\u2705", grade.verdict === "invalid" && "\u274C", grade.verdict === "incomplete" && "\u26A0\uFE0F", "\xA0", grade.verdict), /* @__PURE__ */ React.createElement("td", null, score), /* @__PURE__ */ React.createElement("td", null, extraInfo), /* @__PURE__ */ React.createElement("td", null, /* @__PURE__ */ React.createElement("ul", null, placementsByBucketId.map(([bucketId, placements]) => /* @__PURE__ */ React.createElement("li", null, "Bucket ", bucketId, " contains ", placements?.length, " objects:", " ", placements?.map((x) => x.objId).join(", "))))));
   }))));
+}
+function toExtraInfo(fit, rc) {
+  if (rc.verdict === "incomplete") {
+    return rc.warnings.join();
+  } else if (rc.verdict === "invalid") {
+    return rc.errors.join();
+  } else if (fit.additionalConstructionInfo) {
+    return fit.additionalConstructionInfo;
+  }
 }
 
 // src/ui/root.tsx
