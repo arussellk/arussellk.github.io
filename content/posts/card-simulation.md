@@ -19,16 +19,23 @@ The dip around 83% risk tolerance is caused by a large number of 4-card runs bec
 5-card runs (shown by the sharp rise in average cards drawn),
 but not enough to become the most common outcome.
 
-<img alt="Plot of card simulation outcomes by risk tolerance with cards drawn." src="/images/card-simulation-with-card-draw.png" width="100%" />
+<img alt="Plot of card simulation outcomes by risk tolerance with cards drawn. Deck is A, 1..10." src="/images/card-sim-ace-1-10.png" width="100%" />
+
+We also simulate a version of the game with a wildcard `"W"` that can take on the
+value of any card already in hand.
+This modification to the deck increases the chance to reach `"21"`.
+
+<img alt="Plot of card simulation outcomes by risk tolerance with cards drawn. Deck is W, A, 1..10" src="/images/card-sim-wild-ace-1-10.png" width="100%" />
 
 The simulation code is in TypeScript and charting is in Python via `matplotlib`.
 
 ```ts
 // blackjack-inspired card draw for custom TTRPG.
 
-const baseDeck = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10"] as const;
+import { writeFile } from 'node:fs/promises';
+
+const baseDeck = ["W", "A", "2", "3", "4", "5", "6", "7", "8", "9", "10"] as const;
 type Card = typeof baseDeck[number];
-type Deck = Card[];
 
 type Outcome = "1-20" | "21" | "bust";
 interface Result {
@@ -46,21 +53,14 @@ function trial(
     const card: Card = deck.shift()!;
     hand.push(card);
 
-    const val = handVal(hand);
-    if (val === 21) {
+    const vals = handVals(hand);
+    if (vals.includes(21)) {
       return { outcome: "21", cardsDrawn: hand.length };
-    } else if (val > 21) {
+    } else if (vals.every(x => x > 21)) {
       return { outcome: "bust", cardsDrawn: hand.length };
     }
 
-    const remainder = 21 - val;
-    if (remainder < 1) {
-      throw new Error('The logic to check for current val changed; need to fix up safeCard logic below.');
-    }
-    const safeCards = deck.filter(x => {
-      // As long as we have at least 1 remainder, "A" is ok.
-      return x === "A" || cardVal(x) <= remainder;
-    });
+    const safeCards = deck.filter((c: Card) => handVals([...hand, c]).some((x: number) => x <= 21));
     const chanceToBust = 1 - safeCards.length / deck.length;
 
     if (chanceToBust > bustTolerance) {
@@ -69,50 +69,66 @@ function trial(
   }
 }
 
-const tols = Array(101).fill(null).map((_, idx) => idx/100);
-const datapoints = tols.map((tol) => {
-  const numTrials = 100_000;
-  const trials: Result[] = Array(numTrials).fill(null).map(x => trial(tol));
-  const grouped: Record<Outcome, string> = Object.fromEntries(
-    Object.entries(
-      Object.groupBy(trials, x => x.outcome)
-    ).map(([outcome, results]) => [outcome, (results.length / numTrials).toFixed(2)])
-    .sort()
-  );
-  const avgCardsDrawn = (trials.reduce((acc, x) => acc + x.cardsDrawn, 0) / numTrials).toFixed(2);
-  const modeCardsDrawn: number = Object.entries(
-    Object.groupBy(trials, x => x.cardsDrawn)
-  ).map(([numCards, trials]) => [Number(numCards), (trials ?? []).length])
-  .sort((a, b) => b[1] - a[1])[0][0];
+function runSimulation()  {
+  const tols = Array(101).fill(null).map((_, idx) => idx/100);
+  const datapoints = tols.map((tol) => {
+    const numTrials = 10_000;
+    const trials: Result[] = Array(numTrials).fill(null).map(x => trial(tol));
+    const grouped: Record<Outcome, string> = Object.fromEntries(
+      Object.entries(
+        Object.groupBy(trials, x => x.outcome)
+      ).map(([outcome, results]) => [outcome, (results.length / numTrials).toFixed(2)])
+      .sort()
+    );
+    const avgCardsDrawn = (trials.reduce((acc, x) => acc + x.cardsDrawn, 0) / numTrials).toFixed(2);
+    const modeCardsDrawn: number = Object.entries(
+      Object.groupBy(trials, x => x.cardsDrawn)
+    ).map(([numCards, trials]) => [Number(numCards), (trials ?? []).length])
+    .sort((a, b) => b[1] - a[1])[0][0];
+    
+    return {
+      tol,
+      avgCardsDrawn,
+      modeCardsDrawn,
+      series: grouped, 
+    };
+  });
+  return datapoints;
+}
+const datapoints = runSimulation();
+const s = stringify(datapoints);
+await writeFile('./data/wild-ace-1-10.json', s, 'utf8');
 
-  return {
-    tol,
-    avgCardsDrawn,
-    modeCardsDrawn,
-    series: grouped,
-  };
-});
-
-console.log(stringify(datapoints));
-
-function handVal(hand: Card[]): number {
-  const val = hand.reduce((acc, x) => acc + cardVal(x), 0);
-  const hasAce = hand.includes("A");
-  if (val > 21 && hasAce) {
-    return val - 10;
+/** All possible values of the current hand. */
+function handVals(hand: Card[]): number[] {
+  if (hand.includes("W")) {
+    const withoutWild = hand.filter(x => x !== "W");
+    if (withoutWild.length === 0) {
+      return [0];
+    }
+    return withoutWild.flatMap(x => handVals([...withoutWild, x]));
   } else {
-    return val;
+    return hand.reduce((acc: number[], card: Card) => {
+      const vals = cardVals(card, hand);
+      return acc.flatMap(accVal => vals.map(val => val + accVal));
+    }, [0]);
   }
 }
-function cardVal(card: Card): number {
-  return card === "A" ? 11 : Number(card);
-}
 
-function update(vals: number[], card: Card): number[] {
-  const cardVals: number[] = card === "A" ? [1, 11] : [Number(card)];
-  const newVals = vals.flatMap(x => cardVals.map(y => x + y));
-  const withoutBust = newVals.filter(x => x <= 21);
-  return withoutBust;
+/**
+ * The possible values that one card can be.
+ * Most cards only have one value.
+ * The hand gives context to figure out the possible values for "W".
+ **/
+function cardVals(card: Card, hand: Card[]): number[] {
+  if (card === "W") {
+    const withoutWild = hand.filter(x => x !== "W");
+    return withoutWild.flatMap((x: Card) => cardVals(x, withoutWild));
+  } else if (card === "A") {
+    return [1, 11];
+  } else {
+    return [Number(card)];
+  }
 }
 
 // https://en.wikipedia.org/wiki/Fisher%E2%80%93Yates_shuffle
@@ -132,120 +148,16 @@ function stringify<T>(list: T[]): string {
 }
 ```
 
+&nbsp;
+
 ```python
 import matplotlib.pyplot as plt
 import json
 
-# data from TS simulation
-data = json.loads("""
-[
-  {"tol":0,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.01,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.02,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.03,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.04,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.05,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.06,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.07,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.08,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.09,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.1,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.11,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.12,"avgCardsDrawn":"2.41","modeCardsDrawn":2,"series":{"21":"0.05","1-20":"0.95"}},
-  {"tol":0.13,"avgCardsDrawn":"2.52","modeCardsDrawn":2,"series":{"21":"0.06","1-20":"0.93","bust":"0.01"}},
-  {"tol":0.14,"avgCardsDrawn":"2.52","modeCardsDrawn":2,"series":{"21":"0.06","1-20":"0.93","bust":"0.01"}},
-  {"tol":0.15,"avgCardsDrawn":"2.56","modeCardsDrawn":2,"series":{"21":"0.07","1-20":"0.91","bust":"0.02"}},
-  {"tol":0.16,"avgCardsDrawn":"2.56","modeCardsDrawn":2,"series":{"21":"0.07","1-20":"0.91","bust":"0.02"}},
-  {"tol":0.17,"avgCardsDrawn":"2.56","modeCardsDrawn":2,"series":{"21":"0.06","1-20":"0.92","bust":"0.02"}},
-  {"tol":0.18,"avgCardsDrawn":"2.57","modeCardsDrawn":2,"series":{"21":"0.07","1-20":"0.91","bust":"0.02"}},
-  {"tol":0.19,"avgCardsDrawn":"2.57","modeCardsDrawn":2,"series":{"21":"0.06","1-20":"0.92","bust":"0.02"}},
-  {"tol":0.2,"avgCardsDrawn":"2.57","modeCardsDrawn":2,"series":{"21":"0.06","1-20":"0.92","bust":"0.02"}},
-  {"tol":0.21,"avgCardsDrawn":"2.57","modeCardsDrawn":2,"series":{"21":"0.07","1-20":"0.91","bust":"0.02"}},
-  {"tol":0.22,"avgCardsDrawn":"2.57","modeCardsDrawn":2,"series":{"21":"0.07","1-20":"0.91","bust":"0.02"}},
-  {"tol":0.23,"avgCardsDrawn":"2.56","modeCardsDrawn":2,"series":{"21":"0.06","1-20":"0.92","bust":"0.02"}},
-  {"tol":0.24,"avgCardsDrawn":"2.57","modeCardsDrawn":2,"series":{"21":"0.07","1-20":"0.91","bust":"0.02"}},
-  {"tol":0.25,"avgCardsDrawn":"2.73","modeCardsDrawn":3,"series":{"21":"0.08","1-20":"0.86","bust":"0.05"}},
-  {"tol":0.26,"avgCardsDrawn":"2.73","modeCardsDrawn":3,"series":{"21":"0.08","1-20":"0.86","bust":"0.05"}},
-  {"tol":0.27,"avgCardsDrawn":"2.73","modeCardsDrawn":3,"series":{"21":"0.08","1-20":"0.86","bust":"0.06"}},
-  {"tol":0.28,"avgCardsDrawn":"2.73","modeCardsDrawn":3,"series":{"21":"0.08","1-20":"0.87","bust":"0.05"}},
-  {"tol":0.29,"avgCardsDrawn":"2.79","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.84","bust":"0.07"}},
-  {"tol":0.3,"avgCardsDrawn":"2.79","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.84","bust":"0.07"}},
-  {"tol":0.31,"avgCardsDrawn":"2.79","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.84","bust":"0.07"}},
-  {"tol":0.32,"avgCardsDrawn":"2.79","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.84","bust":"0.07"}},
-  {"tol":0.33,"avgCardsDrawn":"2.79","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.84","bust":"0.07"}},
-  {"tol":0.34,"avgCardsDrawn":"2.80","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.84","bust":"0.07"}},
-  {"tol":0.35,"avgCardsDrawn":"2.80","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.83","bust":"0.08"}},
-  {"tol":0.36,"avgCardsDrawn":"2.80","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.83","bust":"0.07"}},
-  {"tol":0.37,"avgCardsDrawn":"2.80","modeCardsDrawn":3,"series":{"21":"0.09","1-20":"0.83","bust":"0.08"}},
-  {"tol":0.38,"avgCardsDrawn":"2.92","modeCardsDrawn":3,"series":{"21":"0.10","1-20":"0.79","bust":"0.11"}},
-  {"tol":0.39,"avgCardsDrawn":"2.91","modeCardsDrawn":3,"series":{"21":"0.10","1-20":"0.79","bust":"0.11"}},
-  {"tol":0.4,"avgCardsDrawn":"2.92","modeCardsDrawn":3,"series":{"21":"0.10","1-20":"0.79","bust":"0.11"}},
-  {"tol":0.41,"avgCardsDrawn":"2.92","modeCardsDrawn":3,"series":{"21":"0.10","1-20":"0.79","bust":"0.11"}},
-  {"tol":0.42,"avgCardsDrawn":"2.92","modeCardsDrawn":3,"series":{"21":"0.10","1-20":"0.79","bust":"0.11"}},
-  {"tol":0.43,"avgCardsDrawn":"3.03","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.16"}},
-  {"tol":0.44,"avgCardsDrawn":"3.02","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.15"}},
-  {"tol":0.45,"avgCardsDrawn":"3.02","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.16"}},
-  {"tol":0.46,"avgCardsDrawn":"3.03","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.15"}},
-  {"tol":0.47,"avgCardsDrawn":"3.03","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.16"}},
-  {"tol":0.48,"avgCardsDrawn":"3.02","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.15"}},
-  {"tol":0.49,"avgCardsDrawn":"3.02","modeCardsDrawn":3,"series":{"21":"0.11","1-20":"0.73","bust":"0.16"}},
-  {"tol":0.5,"avgCardsDrawn":"3.12","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.69","bust":"0.19"}},
-  {"tol":0.51,"avgCardsDrawn":"3.12","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.68","bust":"0.19"}},
-  {"tol":0.52,"avgCardsDrawn":"3.12","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.68","bust":"0.19"}},
-  {"tol":0.53,"avgCardsDrawn":"3.13","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.68","bust":"0.19"}},
-  {"tol":0.54,"avgCardsDrawn":"3.12","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.68","bust":"0.19"}},
-  {"tol":0.55,"avgCardsDrawn":"3.11","modeCardsDrawn":3,"series":{"21":"0.12","1-20":"0.69","bust":"0.19"}},
-  {"tol":0.56,"avgCardsDrawn":"3.13","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.68","bust":"0.19"}},
-  {"tol":0.57,"avgCardsDrawn":"3.12","modeCardsDrawn":3,"series":{"21":"0.13","1-20":"0.68","bust":"0.19"}},
-  {"tol":0.58,"avgCardsDrawn":"3.26","modeCardsDrawn":3,"series":{"21":"0.14","1-20":"0.59","bust":"0.27"}},
-  {"tol":0.59,"avgCardsDrawn":"3.26","modeCardsDrawn":3,"series":{"21":"0.14","1-20":"0.59","bust":"0.27"}},
-  {"tol":0.6,"avgCardsDrawn":"3.26","modeCardsDrawn":3,"series":{"21":"0.14","1-20":"0.59","bust":"0.27"}},
-  {"tol":0.61,"avgCardsDrawn":"3.26","modeCardsDrawn":3,"series":{"21":"0.14","1-20":"0.59","bust":"0.27"}},
-  {"tol":0.62,"avgCardsDrawn":"3.27","modeCardsDrawn":3,"series":{"21":"0.14","1-20":"0.59","bust":"0.27"}},
-  {"tol":0.63,"avgCardsDrawn":"3.36","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.55","bust":"0.30"}},
-  {"tol":0.64,"avgCardsDrawn":"3.36","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.56","bust":"0.30"}},
-  {"tol":0.65,"avgCardsDrawn":"3.36","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.56","bust":"0.30"}},
-  {"tol":0.66,"avgCardsDrawn":"3.36","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.56","bust":"0.30"}},
-  {"tol":0.67,"avgCardsDrawn":"3.43","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.50","bust":"0.35"}},
-  {"tol":0.68,"avgCardsDrawn":"3.43","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.50","bust":"0.35"}},
-  {"tol":0.69,"avgCardsDrawn":"3.43","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.50","bust":"0.34"}},
-  {"tol":0.7,"avgCardsDrawn":"3.43","modeCardsDrawn":3,"series":{"21":"0.16","1-20":"0.50","bust":"0.35"}},
-  {"tol":0.71,"avgCardsDrawn":"3.43","modeCardsDrawn":3,"series":{"21":"0.15","1-20":"0.50","bust":"0.35"}},
-  {"tol":0.72,"avgCardsDrawn":"3.55","modeCardsDrawn":4,"series":{"21":"0.17","1-20":"0.41","bust":"0.42"}},
-  {"tol":0.73,"avgCardsDrawn":"3.55","modeCardsDrawn":4,"series":{"21":"0.17","1-20":"0.41","bust":"0.42"}},
-  {"tol":0.74,"avgCardsDrawn":"3.55","modeCardsDrawn":4,"series":{"21":"0.17","1-20":"0.41","bust":"0.42"}},
-  {"tol":0.75,"avgCardsDrawn":"3.62","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.37","bust":"0.45"}},
-  {"tol":0.76,"avgCardsDrawn":"3.62","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.37","bust":"0.45"}},
-  {"tol":0.77,"avgCardsDrawn":"3.62","modeCardsDrawn":4,"series":{"21":"0.17","1-20":"0.38","bust":"0.45"}},
-  {"tol":0.78,"avgCardsDrawn":"3.61","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.38","bust":"0.45"}},
-  {"tol":0.79,"avgCardsDrawn":"3.62","modeCardsDrawn":4,"series":{"21":"0.17","1-20":"0.38","bust":"0.45"}},
-  {"tol":0.8,"avgCardsDrawn":"3.63","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.36","bust":"0.46"}},
-  {"tol":0.81,"avgCardsDrawn":"3.63","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.36","bust":"0.46"}},
-  {"tol":0.82,"avgCardsDrawn":"3.63","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.36","bust":"0.46"}},
-  {"tol":0.83,"avgCardsDrawn":"3.63","modeCardsDrawn":4,"series":{"21":"0.18","1-20":"0.37","bust":"0.46"}},
-  {"tol":0.84,"avgCardsDrawn":"3.75","modeCardsDrawn":3,"series":{"21":"0.19","1-20":"0.25","bust":"0.56"}},
-  {"tol":0.85,"avgCardsDrawn":"3.76","modeCardsDrawn":3,"series":{"21":"0.19","1-20":"0.25","bust":"0.56"}},
-  {"tol":0.86,"avgCardsDrawn":"3.89","modeCardsDrawn":4,"series":{"21":"0.20","1-20":"0.15","bust":"0.65"}},
-  {"tol":0.87,"avgCardsDrawn":"3.90","modeCardsDrawn":4,"series":{"21":"0.20","1-20":"0.15","bust":"0.65"}},
-  {"tol":0.88,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.89,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.9,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.91,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.92,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.93,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.94,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.95,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.96,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.97,"avgCardsDrawn":"3.95","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.98,"avgCardsDrawn":"3.95","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":0.99,"avgCardsDrawn":"3.94","modeCardsDrawn":4,"series":{"21":"0.21","1-20":"0.13","bust":"0.66"}},
-  {"tol":1,"avgCardsDrawn":"4.15","modeCardsDrawn":4,"series":{"21":"0.22","bust":"0.78"}}
-]
-""")
-
-plt.clf() # clear figure; handy in Jupyter notebook
-
 fig, ax1 = plt.subplots()
+
+with open("./data/wild-ace-1-10.json", "r", encoding="utf-8") as file:
+    data = json.load(file)
 
 x = [d["tol"] for d in data]
 
@@ -257,6 +169,7 @@ ax1.set_ylabel("Proportion")
 ax1.set_ylim(0, 1)
 
 ax2 = ax1.twinx()
+ax2.set_ylim(2, 5)
 ax2.set_prop_cycle(color=['tab:red', 'tab:purple'])
 for key in ['avgCardsDrawn', 'modeCardsDrawn']:
     y = [float(d[key]) for d in data]
@@ -267,10 +180,9 @@ lines2, labels2 = ax2.get_legend_handles_labels()
 ax1.legend(lines1 + lines2, labels1 + labels2, loc='center left')
 
 # Chance to get the shown outcome when following the rule "draw another card until the chance to bust exceeds tol.
-plt.title("Proportion of outcomes and cards drawn by bust tolerance")
+plt.title("Proportion of outcomes and cards drawn by bust tolerance\nDeck=[W, A, 1..10]")
 plt.grid(alpha=0.3)
 plt.tight_layout()
-# save to Jupyter workspace
-# plt.savefig("chart.png", dpi=300, bbox_inches="tight")
+plt.savefig("./charts/wild-ace-1-10.png", dpi=300, bbox_inches="tight")
 plt.show()
 ```
